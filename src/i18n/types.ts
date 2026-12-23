@@ -1,0 +1,192 @@
+import type { SupportedLanguage } from '../core/types';
+
+export type UiLanguageSetting = 'auto' | SupportedLanguage;
+
+export interface UiMessages {
+  appTagline: string;
+  reAudit: string;
+  auditing: string;
+  settings: string;
+  dockSide: string;
+  dockRight: string;
+  dockBottom: string;
+  openFullTab: string;
+  closeDrawer: string;
+  expandDrawer: string;
+  collapseDrawer: string;
+  tabs: {
+    dashboard: string;
+    access: string;
+    structure: string;
+    entities: string;
+    qa: string;
+    agent: string;
+    export: string;
+  };
+  citeReady: {
+    ready: string;
+    caution: string;
+    blocked: string;
+    label: string;
+  };
+  dashboard: {
+    globalScore: string;
+    technicalQuality: string;
+    criticalBlockersTitle: string;
+    howToLiftBlock: string;
+    pageProfileLabel: string;
+    profileAuto: string;
+    profiles: {
+      article: string;
+      product: string;
+      category: string;
+      docs: string;
+      corporate: string;
+      general: string;
+    };
+    coverageTitle: string;
+    axisBreakdown: string;
+    topStrengths: string;
+    topImprovements: string;
+    noStrengths: string;
+    noImprovements: string;
+    deepNetworkBanner: string;
+    grantOriginPermission: string;
+    permissionGrantedBadge: string;
+    pageMeta: string;
+    detectedLang: string;
+    declaredLang: string;
+    wordsMainTotal: string;
+    schemaTypes: string;
+  };
+  filters: {
+    all: string;
+    fail: string;
+    warn: string;
+    unverified: string;
+    notApplicable: string;
+    pass: string;
+    deterministic: string;
+    heuristic: string;
+  };
+  ruleCard: {
+    evidence: string;
+    recommendation: string;
+    selector: string;
+    highlight: string;
+    impact: string;
+    effort: string;
+    owner: string;
+    deterministic: string;
+    heuristic: string;
+    confidence: string;
+    findingTechnical: string;
+    findingOpportunity: string;
+    findingInfo: string;
+    copyRec: string;
+    copied: string;
+  };
+  accessView: {
+    aiBotsTitle: string;
+    botAgent: string;
+    botVendor: string;
+    botPurpose: string;
+    botStatus: string;
+    purposeTraining: string;
+    purposeSearch: string;
+    purposeRetrieval: string;
+    resourcesTitle: string;
+    jsDelta: string;
+  };
+  extractView: {
+    headingTreeTitle: string;
+    chunksTitle: string;
+    words: string;
+    genericBadge: string;
+    questionBadge: string;
+    skippedBadge: string;
+    metricsTitle: string;
+    goodChunks: string;
+  };
+  entitiesView: {
+    schemaTitle: string;
+    consistencyTitle: string;
+    sameAsTitle: string;
+    noSchema: string;
+    field: string;
+    status: string;
+  };
+  qaView: {
+    questionsTitle: string;
+    noQuestions: string;
+    definitions: string;
+    acronyms: string;
+    tables: string;
+    lists: string;
+    faqSchema: string;
+  };
+  agentView: {
+    interactiveTitle: string;
+    transactionalTitle: string;
+    apiTitle: string;
+    forms: string;
+    labeledInputs: string;
+    namedButtons: string;
+    descriptiveLinks: string;
+    ariaLive: string;
+    noApis: string;
+  };
+  exportView: {
+    exportTitle: string;
+    exportDesc: string;
+    downloadJson: string;
+    downloadMarkdown: string;
+    downloadCsv: string;
+    llmBridgeTitle: string;
+    llmBridgeDesc: string;
+    copyPrompt: string;
+    copiedPrompt: string;
+    compareTitle: string;
+    compareDesc: string;
+    loadSnapshot: string;
+    clearComparison: string;
+    invalidSnapshot: string;
+    currentPage: string;
+    baselinePage: string;
+    delta: string;
+  };
+  settingsModal: {
+    title: string;
+    close: string;
+    placementLabel: string;
+    placementDesc: string;
+    placementSide: string;
+    placementRight: string;
+    placementBottom: string;
+    drawerWidthLabel: string;
+    drawerHeightLabel: string;
+    uiScaleLabel: string;
+    scaleCompact: string;
+    scaleNormal: string;
+    scaleLarge: string;
+    languageLabel: string;
+    languageAuto: string;
+    themeLabel: string;
+    themeAuto: string;
+    themeLight: string;
+    themeDark: string;
+    devtoolsHint: string;
+    privacyNote: string;
+  };
+  states: {
+    emptyTitle: string;
+    emptyDesc: string;
+    restrictedPage: string;
+    permissionTitle: string;
+    permissionDesc: string;
+    allowOriginBtn: string;
+    allowAllSitesBtn: string;
+    errorTitle: string;
+    retry: string;
+  };
+}

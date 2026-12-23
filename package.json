@@ -1,0 +1,29 @@
+{
+  "name": "staticgeo",
+  "version": "2.0.0",
+  "description": "Local Static GEO, AEO & Agent Readiness Auditor for Chrome and Firefox (Zero-AI, 100% Local)",
+  "private": true,
+  "type": "module",
+  "author": "StaticGEO Contributors",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build-all.mjs",
+    "build:chrome": "node scripts/build-all.mjs --target=chrome",
+    "build:firefox": "node scripts/build-all.mjs --target=firefox",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.9.3",
+    "@types/chrome": "^0.0.305",
+    "@types/node": "^22.10.5",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}
