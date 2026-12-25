@@ -1,6 +1,5 @@
 import { runStaticGeoAudit } from '../core/engine';
-import { parseRobotsTxt } from '../core/modules/access';
-import type { DomExtraMetrics, NetworkSnapshot, ResourceProbe } from '../core/types';
+import type { DomExtraMetrics } from '../core/types';
 import { buildSelector } from '../core/utils';
 import { extApi } from './browser-api';
 import type { ContentRequest } from './messages';
@@ -60,90 +59,6 @@ function computeDomExtras(): DomExtraMetrics {
     overlaySelector,
     renderedTextLength: visibleTextLen,
     rawHtmlLength: fullHtmlLen,
-  };
-}
-
-async function probeSameOriginText(url: string, maxChars = 120_000): Promise<ResourceProbe> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const resp = await fetch(url, {
-      method: 'GET',
-      credentials: 'omit',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
-    const text = await resp.text();
-    if (resp.status >= 200 && resp.status < 300) {
-      return {
-        url,
-        status: 'found',
-        httpStatus: resp.status,
-        body: text.slice(0, maxChars),
-      };
-    }
-    if (resp.status === 404 || resp.status === 410) {
-      return { url, status: 'missing', httpStatus: resp.status };
-    }
-    return {
-      url,
-      status: 'unverified',
-      httpStatus: resp.status,
-      error: `HTTP ${resp.status}`,
-    };
-  } catch (err) {
-    return {
-      url,
-      status: 'unverified',
-      error: err instanceof Error ? err.message : 'Fetch blocked or timed out',
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function enrichSameOriginNetwork(
-  url: string,
-  incoming: NetworkSnapshot,
-): Promise<NetworkSnapshot> {
-  if (incoming.permissionGranted) return incoming;
-  let origin = '';
-  try {
-    origin = new URL(url).origin;
-  } catch {
-    return incoming;
-  }
-
-  const [robotsTxt, llmsTxt, llmsFullTxt, initialHtml] = await Promise.all([
-    incoming.robotsTxt ?? probeSameOriginText(`${origin}/robots.txt`),
-    incoming.llmsTxt ?? probeSameOriginText(`${origin}/llms.txt`),
-    incoming.llmsFullTxt ?? probeSameOriginText(`${origin}/llms-full.txt`, 40_000),
-    incoming.initialHtml ?? probeSameOriginText(url, 300_000),
-  ]);
-
-  let sitemapUrl = `${origin}/sitemap.xml`;
-  if (robotsTxt.status === 'found' && robotsTxt.body) {
-    const parsed = parseRobotsTxt(robotsTxt.body);
-    if (parsed.sitemaps[0]) {
-      try {
-        const candidate = new URL(parsed.sitemaps[0], origin);
-        if (candidate.origin === origin) {
-          sitemapUrl = candidate.href;
-        }
-      } catch {
-        // ignore invalid sitemap URL
-      }
-    }
-  }
-  const sitemap = incoming.sitemap ?? (await probeSameOriginText(sitemapUrl, 80_000));
-
-  return {
-    ...incoming,
-    robotsTxt,
-    llmsTxt,
-    llmsFullTxt,
-    sitemap,
-    initialHtml,
   };
 }
 
@@ -352,28 +267,25 @@ if (!window.__STATICGEO_CONTENT_INITIALIZED__) {
     if (!msg || typeof msg !== 'object') return false;
 
     if (msg.type === 'RUN_CONTENT_AUDIT') {
-      (async () => {
-        try {
-          const domExtras = computeDomExtras();
-          const enrichedNetwork = await enrichSameOriginNetwork(msg.url, msg.network);
-          const report = runStaticGeoAudit({
-            url: msg.url,
-            doc: document,
-            network: enrichedNetwork,
-            domExtras,
-            pageProfileOverride: msg.pageProfileOverride,
-            targetBrowser: msg.targetBrowser,
-            version: msg.version,
-          });
-          sendResponse({ ok: true, report });
-        } catch (err) {
-          sendResponse({
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      })();
-      return true;
+      // Network probes run only in the background, and only for origins the user has authorized
+      try {
+        const report = runStaticGeoAudit({
+          url: msg.url,
+          doc: document,
+          network: msg.network,
+          domExtras: computeDomExtras(),
+          pageProfileOverride: msg.pageProfileOverride,
+          targetBrowser: msg.targetBrowser,
+          version: msg.version,
+        });
+        sendResponse({ ok: true, report });
+      } catch (err) {
+        sendResponse({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return false;
     }
 
     if (msg.type === 'HIGHLIGHT_SELECTOR') {

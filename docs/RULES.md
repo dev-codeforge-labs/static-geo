@@ -39,6 +39,8 @@ Rules that do not apply to the active profile (such as interrogative Q&A heading
 - **Critical Blocker Gates & Effective Readiness Score**:
   - Critical blockers (`noindex`/`none`, disallowed AI search/live-retrieval bots in `robots.txt`, or >=60% JS-dependent main content) trigger `Cite-Ready: BLOCKED` and cap the **Effective Readiness Score** at `49/100` while displaying **Technical Quality** alongside the exact remediation needed to lift the block.
 
+- **`Cite-Ready: READY` requires verified crawl access**: if `robots.txt`, the initial HTML, or the HTTP headers could not be checked, the status is at most `NEEDS WORK`, with the unverified signals listed as the reason.
+
 ## Rules by Module
 
 ### 1. Access & Rendering (`access`)

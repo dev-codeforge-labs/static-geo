@@ -40,18 +40,20 @@ export function runStaticGeoAudit(input: AuditInput): AuditReport {
     ...agentRes.rules,
   ];
 
-  const scored = computeScores(rules);
+  const scored = computeScores(rules, {
+    headersCaptured: input.network?.pageHeaders !== undefined,
+  });
 
   const net = accessRes.network;
   const coverageNotes: string[] = [];
   if (!net.permissionGranted) {
-    coverageNotes.push('Origin background permission not granted (HTTP headers and cross-origin probes may be unverified).');
+    coverageNotes.push('Origin background permission not granted (HTTP headers, robots.txt, llms.txt, sitemap, and initial HTML were not requested).');
   }
   if (net.initialHtmlStatus !== 'fetched') {
-    coverageNotes.push('Raw initial HTML was not fetched; JavaScript dependency delta could not be verified.');
+    coverageNotes.push('Raw initial HTML was not fetched in full; JavaScript dependency delta could not be verified.');
   }
   if (net.robotsStatus === 'unverified') {
-    coverageNotes.push('/robots.txt could not be fetched (CORS, WAF, or missing origin permission).');
+    coverageNotes.push('/robots.txt could not be fetched (redirect, WAF, or missing origin permission).');
   }
 
   const coverage: AuditCoverage = {

@@ -126,6 +126,39 @@ function evaluateBotPath(
   };
 }
 
+// Robots directives written as "name: value"; their values must never be read as directives.
+const VALUED_ROBOTS_DIRECTIVES = new Set([
+  'max-snippet',
+  'max-image-preview',
+  'max-video-preview',
+  'unavailable_after',
+]);
+
+/**
+ * Extracts the value-less directives (noindex, nosnippet...) from a robots meta content or an
+ * X-Robots-Tag header. A "botname:" prefix scopes the directives that follow it; those scoped to
+ * bots outside `KNOWN_AI_BOTS` search/retrieval agents do not affect citability and are ignored.
+ */
+export function parseRobotsDirectives(value: string): Set<string> {
+  const directives = new Set<string>();
+  let inScope = true;
+  for (const part of value.toLowerCase().split(',')) {
+    let token = part.trim();
+    const prefixed = token.match(/^([\w-]+)\s*:\s*(.*)$/);
+    if (prefixed) {
+      const [, name, rest] = prefixed;
+      if (VALUED_ROBOTS_DIRECTIVES.has(name)) continue;
+      inScope = KNOWN_AI_BOTS.some(
+        (b) => b.purpose !== 'training' && b.userAgent.toLowerCase() === name,
+      );
+      token = rest;
+      if (/^[\w-]+\s*:/.test(token)) continue;
+    }
+    if (inScope) token.split(/\s+/).filter(Boolean).forEach((d) => directives.add(d));
+  }
+  return directives;
+}
+
 function parseHtmlDocument(html: string): Document | null {
   try {
     if (typeof DOMParser !== 'undefined') {
@@ -159,9 +192,14 @@ export function analyzeAccessModule(input: AuditInput): {
     .map((el) => `${el.getAttribute('name')}: ${el.getAttribute('content') || ''}`)
     .filter(Boolean);
   const xRobotsTag = headersLower['x-robots-tag'];
-  const combinedRobots = `${metaDirectives.join(' ')} ${xRobotsTag || ''}`.toLowerCase();
-  const hasNoIndex = /\b(noindex|none)\b/.test(combinedRobots);
-  const hasNoSnippet = /\b(nosnippet|noai|noimageai)\b/.test(combinedRobots);
+  const headersCaptured = net?.pageHeaders !== undefined;
+  const robotsDirectives = new Set(
+    [...metaRobotsEls.map((el) => el.getAttribute('content') || ''), xRobotsTag || ''].flatMap(
+      (value) => Array.from(parseRobotsDirectives(value)),
+    ),
+  );
+  const hasNoIndex = robotsDirectives.has('noindex') || robotsDirectives.has('none');
+  const hasNoSnippet = ['nosnippet', 'noai', 'noimageai'].some((d) => robotsDirectives.has(d));
 
   if (hasNoIndex) {
     rules.push({
@@ -211,7 +249,7 @@ export function analyzeAccessModule(input: AuditInput): {
       category: 'access',
       status: 'pass',
       kind: 'deterministic',
-      confidence: 'high',
+      confidence: headersCaptured ? 'high' : 'medium',
       findingType: 'informational',
       severity: 'low',
       impact: 'high',
@@ -219,11 +257,17 @@ export function analyzeAccessModule(input: AuditInput): {
       owner: 'seo',
       weight: 24,
       title: 'Indexable meta robots configuration',
-      summary: 'No blocking noindex or nosnippet directives were detected on this page.',
-      evidence:
-        metaDirectives.length > 0 || xRobotsTag
-          ? [...metaDirectives, ...(xRobotsTag ? [`X-Robots-Tag: ${xRobotsTag}`] : [])]
-          : ['No restrictive meta robots or X-Robots-Tag directives present (defaults to index, follow).'],
+      summary: headersCaptured
+        ? 'No blocking noindex or nosnippet directives were detected on this page.'
+        : 'No blocking directives in the HTML meta tags; the X-Robots-Tag header was not checked.',
+      evidence: [
+        ...(metaDirectives.length > 0
+          ? metaDirectives
+          : ['No restrictive meta robots directives present (defaults to index, follow).']),
+        !headersCaptured
+          ? 'X-Robots-Tag: not verified (HTTP headers were not captured).'
+          : `X-Robots-Tag: ${xRobotsTag || 'not present'}`,
+      ],
       recommendation: 'Keep indexable directives consistent between HTML meta tags and HTTP headers.',
       selector: 'head',
       docRef: 'Robots Meta Tag Specification',
@@ -626,7 +670,12 @@ export function analyzeAccessModule(input: AuditInput): {
   renderedH1Present = Boolean(normalizeWhitespace(doc.querySelector('h1')?.textContent || ''));
   renderedJsonLdCount = doc.querySelectorAll('script[type="application/ld+json" i]').length;
 
-  if (!initialHtmlProbe || initialHtmlProbe.status !== 'found' || !initialHtmlProbe.body) {
+  if (
+    !initialHtmlProbe ||
+    initialHtmlProbe.status !== 'found' ||
+    !initialHtmlProbe.body ||
+    initialHtmlProbe.truncated
+  ) {
     rules.push({
       id: 'ACCESS_JS_DEPENDENCY',
       category: 'access',
@@ -641,7 +690,12 @@ export function analyzeAccessModule(input: AuditInput): {
       weight: 22,
       title: 'Initial HTML vs Rendered DOM not verified',
       summary: 'Could not fetch raw initial HTML to measure client-side JavaScript rendering dependency.',
-      evidence: [initialHtmlProbe?.error || 'Enable origin network checks to compare raw HTML against live DOM.'],
+      evidence: [
+        initialHtmlProbe?.truncated
+          ? 'The initial HTML exceeds the size limit, so it was not compared against the live DOM.'
+          : initialHtmlProbe?.error ||
+            'Enable origin network checks to compare raw HTML against live DOM.',
+      ],
       recommendation:
         'Ensure critical content, <h1>, and JSON-LD are present in the initial server HTML (SSR/SSG) rather than injected exclusively via client JS.',
       docRef: 'SSR / Crawler Renderability',
@@ -938,7 +992,10 @@ export function analyzeAccessModule(input: AuditInput): {
       sitemapStatus,
       sitemapUrl,
       sitemapHasLastmod,
-      initialHtmlStatus: initialHtmlProbe?.status === 'found' ? 'fetched' : 'unverified',
+      initialHtmlStatus:
+        initialHtmlProbe?.status === 'found' && !initialHtmlProbe.truncated
+          ? 'fetched'
+          : 'unverified',
       jsContentDeltaPct,
       mainHtmlAvailablePct,
       mainJsDeltaPct,

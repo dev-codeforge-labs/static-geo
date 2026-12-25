@@ -217,6 +217,8 @@ export interface ResourceProbe {
   body?: string;
   headers?: Record<string, string>;
   error?: string;
+  /** True when `body` was cut at the size cap, so absent content proves nothing. */
+  truncated?: boolean;
 }
 
 export interface NetworkSnapshot {
