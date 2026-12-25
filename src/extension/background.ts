@@ -10,7 +10,39 @@ import {
   type StaticGeoSettings,
 } from './storage';
 
-let cachedSettings: StaticGeoSettings = { ...DEFAULT_SETTINGS };
+// Large enough for real pages; anything longer is reported as truncated instead of compared.
+const MAX_INITIAL_HTML_CHARS = 5_000_000;
+
+const SETTINGS_MIRROR_KEY = 'staticgeo_settings_mirror';
+
+/**
+ * Firefox only lets sidebarAction.open() run synchronously inside the click handler, but
+ * storage.local is async and the background may have just woken up. Its background page has
+ * localStorage, so a copy there makes the settings available at once. Chrome workers have none.
+ */
+function readSettingsMirror(): StaticGeoSettings | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(SETTINGS_MIRROR_KEY);
+    return raw ? { ...DEFAULT_SETTINGS, ...JSON.parse(raw) } : null;
+  } catch {
+    return null;
+  }
+}
+
+function setCachedSettings(next: StaticGeoSettings) {
+  cachedSettings = next;
+  settingsLoaded = true;
+  if (TARGET_BROWSER !== 'firefox') return;
+  try {
+    globalThis.localStorage?.setItem(SETTINGS_MIRROR_KEY, JSON.stringify(next));
+  } catch {
+    // The mirror is only an optimization
+  }
+}
+
+const mirroredSettings = TARGET_BROWSER === 'firefox' ? readSettingsMirror() : null;
+let cachedSettings: StaticGeoSettings = mirroredSettings ?? { ...DEFAULT_SETTINGS };
+let settingsLoaded = mirroredSettings !== null;
 
 async function syncChromePanelBehavior(placement: PanelPlacement) {
   if (TARGET_BROWSER === 'chrome' && extApi.sidePanel?.setPanelBehavior) {
@@ -25,7 +57,7 @@ async function syncChromePanelBehavior(placement: PanelPlacement) {
 }
 
 async function refreshCachedSettings() {
-  cachedSettings = await loadSettings();
+  setCachedSettings(await loadSettings());
   await syncChromePanelBehavior(cachedSettings.placement);
 }
 
@@ -35,7 +67,7 @@ extApi.runtime.onInstalled.addListener(() => {
 extApi.storage.onChanged.addListener(() => {
   refreshCachedSettings();
 });
-refreshCachedSettings();
+const initialSettingsLoad = refreshCachedSettings();
 
 async function ensureContentScript(tabId: number): Promise<void> {
   await extApi.scripting.executeScript({
@@ -95,8 +127,13 @@ async function fetchBackgroundResource(
       method: 'GET',
       credentials: 'omit',
       cache: 'no-store',
+      // A redirect could leave the authorized origin, so it is never followed
+      redirect: 'manual',
       signal: controller.signal,
     });
+    if (resp.type === 'opaqueredirect') {
+      return { url, status: 'unverified', error: 'Redirected (redirects are not followed)' };
+    }
     const headers: Record<string, string> = {};
     resp.headers.forEach((v, k) => {
       headers[k.toLowerCase()] = v;
@@ -109,6 +146,7 @@ async function fetchBackgroundResource(
         httpStatus: resp.status,
         body: body.slice(0, maxChars),
         headers,
+        truncated: body.length > maxChars,
       };
     }
     if (resp.status === 404 || resp.status === 410) {
@@ -154,7 +192,7 @@ async function probeOriginFromBackground(pageUrl: string): Promise<NetworkSnapsh
   }
 
   const [initialHtml, robotsTxt, llmsTxt, llmsFullTxt] = await Promise.all([
-    fetchBackgroundResource(pageUrl, 300_000),
+    fetchBackgroundResource(pageUrl, MAX_INITIAL_HTML_CHARS),
     fetchBackgroundResource(`${origin}/robots.txt`, 80_000),
     fetchBackgroundResource(`${origin}/llms.txt`, 80_000),
     fetchBackgroundResource(`${origin}/llms-full.txt`, 40_000),
@@ -163,19 +201,29 @@ async function probeOriginFromBackground(pageUrl: string): Promise<NetworkSnapsh
   let sitemapUrl = `${origin}/sitemap.xml`;
   if (robotsTxt.status === 'found' && robotsTxt.body) {
     const parsed = parseRobotsTxt(robotsTxt.body);
-    if (parsed.sitemaps[0]) {
+    const declared = parsed.sitemaps.flatMap((raw) => {
       try {
-        sitemapUrl = new URL(parsed.sitemaps[0], origin).href;
+        return [new URL(raw, origin)];
       } catch {
-        // fallback to default /sitemap.xml
+        return [];
       }
+    });
+    if (declared.length > 0) {
+      sitemapUrl = (declared.find((u) => u.origin === origin) ?? declared[0]).href;
     }
   }
-  const sitemap = await fetchBackgroundResource(sitemapUrl, 80_000);
+  const sitemap: ResourceProbe =
+    new URL(sitemapUrl).origin === origin
+      ? await fetchBackgroundResource(sitemapUrl, 80_000)
+      : {
+          url: sitemapUrl,
+          status: 'unverified',
+          error: 'Sitemap is hosted on another origin and was not requested.',
+        };
 
   return {
     permissionGranted: true,
-    pageHeaders: initialHtml.headers,
+    pageHeaders: initialHtml.status === 'found' ? initialHtml.headers : undefined,
     pageHttpStatus: initialHtml.httpStatus,
     initialHtml,
     robotsTxt,
@@ -188,6 +236,16 @@ async function probeOriginFromBackground(pageUrl: string): Promise<NetworkSnapsh
 // Toolbar icon click handler: calls sidebarAction.open() / sidePanel.open() synchronously
 // BEFORE any await so Firefox/Chrome user-gesture requirement is preserved.
 extApi.action.onClicked.addListener((tab) => {
+  // In Chrome this event only fires when the panel is docked (openPanelOnActionClick handles the
+  // native side panel), so a worker that has just woken up can wait for the saved placement.
+  if (TARGET_BROWSER === 'chrome' && !settingsLoaded) {
+    initialSettingsLoad.then(() => handleActionClick(tab));
+    return;
+  }
+  handleActionClick(tab);
+});
+
+function handleActionClick(tab: chrome.tabs.Tab) {
   const placement = cachedSettings.placement;
 
   if (placement === 'right' || placement === 'bottom') {
@@ -236,7 +294,7 @@ extApi.action.onClicked.addListener((tab) => {
       // ignore
     }
   }
-});
+}
 
 extApi.runtime.onMessage.addListener(
   (msg: BackgroundRequest, _sender, sendResponse: (res: BackgroundResponse) => void) => {
@@ -245,7 +303,7 @@ extApi.runtime.onMessage.addListener(
     (async () => {
       try {
         if (msg.type === 'SYNC_PLACEMENT') {
-          cachedSettings = { ...cachedSettings, placement: msg.placement };
+          setCachedSettings({ ...cachedSettings, placement: msg.placement });
           await syncChromePanelBehavior(msg.placement);
           sendResponse({ ok: true });
           return;

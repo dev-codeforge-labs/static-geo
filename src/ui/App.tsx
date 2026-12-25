@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { AuditCategory, AuditReport, PageProfileSelection } from '../core/types';
 import { extApi } from '../extension/browser-api';
 import {
@@ -37,6 +37,10 @@ function getInitialUrlParams(): { mode: string; tabId?: number; requestOrigin?: 
   return { mode, tabId, requestOrigin };
 }
 
+function stripHash(url: string): string {
+  return url.split('#')[0];
+}
+
 function applyThemeAndScale(settings: StaticGeoSettings) {
   const root = document.documentElement;
   root.dataset.scale = settings.uiScale;
@@ -68,6 +72,10 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [drawerExpanded, setDrawerExpanded] = useState(false);
 
+  // Only the most recent audit may touch the UI; slower earlier ones are discarded
+  const auditSeq = useRef(0);
+  const auditedUrl = useRef<string | null>(null);
+
   const messages = getUiMessages(settings.language);
 
   const sendBg = useCallback(async (msg: BackgroundRequest): Promise<BackgroundResponse> => {
@@ -76,6 +84,8 @@ export function App() {
 
   const runAudit = useCallback(
     async (explicitTabId?: number, explicitProfile?: PageProfileSelection) => {
+      const seq = ++auditSeq.current;
+      const isStale = () => seq !== auditSeq.current;
       setLoading(true);
       setError(null);
       setRestricted(false);
@@ -92,7 +102,9 @@ export function App() {
           tabId: resolvedTabId,
           pageProfileOverride: effectiveProfile,
         });
+        if (isStale()) return;
         if (res && res.ok && 'report' in res) {
+          auditedUrl.current = res.report.meta.url;
           setReport(res.report);
           setTargetTabId(res.tabId);
         } else if (res && !res.ok) {
@@ -103,9 +115,10 @@ export function App() {
           if (res.needsPermission && mode === 'devtools') {
             try {
               const devtoolsReport = await auditViaDevtoolsEval(effectiveProfile);
-              setReport(devtoolsReport);
+              if (!isStale()) setReport(devtoolsReport);
               return;
             } catch (dtErr) {
+              if (isStale()) return;
               setError(dtErr instanceof Error ? dtErr.message : String(dtErr));
               return;
             }
@@ -121,18 +134,20 @@ export function App() {
           setError('Unexpected response from background worker.');
         }
       } catch (err) {
+        if (isStale()) return;
         if (mode === 'devtools') {
           try {
             const devtoolsReport = await auditViaDevtoolsEval(effectiveProfile);
-            setReport(devtoolsReport);
+            if (!isStale()) setReport(devtoolsReport);
             return;
           } catch {
             // fall through to show original error
+            if (isStale()) return;
           }
         }
         setError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoading(false);
+        if (!isStale()) setLoading(false);
       }
     },
     [mode, profileOverride, sendBg, targetTabId],
@@ -148,21 +163,65 @@ export function App() {
     }
   }, []);
 
-  // Auto-refresh on tab switch (Side Panel / Sidebar)
+  // Latest values for the browser listeners below, which stay subscribed across renders
+  const runAuditRef = useRef(runAudit);
+  runAuditRef.current = runAudit;
+  const targetTabIdRef = useRef(targetTabId);
+  targetTabIdRef.current = targetTabId;
+
+  // Drops the current report and any audit in flight: they describe a page no longer shown
+  const discardReport = () => {
+    auditSeq.current++;
+    auditedUrl.current = null;
+    setReport(null);
+    setError(null);
+    setRestricted(false);
+    setProfileOverride('auto');
+    setLoading(true);
+  };
+
+  // Auto-refresh on tab switch (Side Panel / Sidebar), only within the panel's own window
   useEffect(() => {
     if (mode !== 'sidepanel' && mode !== 'sidebar') return;
-    const onActivated = (info: { tabId: number }) => {
+    const ownWindowId: Promise<number | undefined> = Promise.resolve(
+      extApi.windows?.getCurrent(),
+    ).then(
+      (win) => win?.id,
+      () => undefined,
+    );
+    const onActivated = async (info: { tabId: number; windowId: number }) => {
+      const windowId = await ownWindowId;
+      if (windowId !== undefined && info.windowId !== windowId) return;
+      discardReport();
+      targetTabIdRef.current = info.tabId;
       setTargetTabId(info.tabId);
-      setProfileOverride('auto');
-      runAudit(info.tabId, 'auto');
+      runAuditRef.current(info.tabId, 'auto');
     };
-    try {
-      extApi.tabs?.onActivated?.addListener(onActivated);
-      return () => extApi.tabs?.onActivated?.removeListener(onActivated);
-    } catch {
-      return undefined;
-    }
-  }, [mode, runAudit]);
+    extApi.tabs?.onActivated?.addListener(onActivated);
+    return () => extApi.tabs?.onActivated?.removeListener(onActivated);
+  }, [mode]);
+
+  // Auto-refresh when the audited tab navigates (DevTools has its own onNavigated listener)
+  useEffect(() => {
+    if (mode === 'devtools') return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onUpdated = (tabId: number, change: { url?: string; status?: string }) => {
+      if (tabId !== targetTabIdRef.current) return;
+      const isNewPage =
+        change.url !== undefined &&
+        (auditedUrl.current === null || stripHash(change.url) !== stripHash(auditedUrl.current));
+      if (isNewPage) discardReport();
+      if (!isNewPage && change.status !== 'complete') return;
+      // Single-page apps may report only a URL change, so do not wait for "complete" alone
+      clearTimeout(timer);
+      timer = setTimeout(() => runAuditRef.current(tabId), 350);
+    };
+    extApi.tabs?.onUpdated?.addListener(onUpdated);
+    return () => {
+      clearTimeout(timer);
+      extApi.tabs?.onUpdated?.removeListener(onUpdated);
+    };
+  }, [mode]);
 
   // Auto-refresh on inspected page navigation or newly granted host permissions (DevTools F12)
   useEffect(() => {

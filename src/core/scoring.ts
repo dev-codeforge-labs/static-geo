@@ -26,7 +26,10 @@ function effortNum(e: 'low' | 'medium' | 'high'): number {
   return e === 'low' ? 1 : e === 'medium' ? 2 : 3;
 }
 
-export function computeScores(rules: RuleResult[]): {
+export function computeScores(
+  rules: RuleResult[],
+  { headersCaptured }: { headersCaptured: boolean },
+): {
   global: number;
   technicalQuality: number;
   categories: Record<AuditCategory, CategoryScore>;
@@ -125,6 +128,16 @@ export function computeScores(rules: RuleResult[]): {
   // Cap Effective Readiness Score when Critical Blockers exist so BLOCKED never looks like 78/100
   const global =
     criticalBlockers.length > 0 ? Math.min(technicalQuality, 49) : technicalQuality;
+
+  // "Ready" asserts that crawlers can reach the page, so every gate signal must have been verified
+  const unverifiedGates = [
+    robotsTxt?.status === 'unverified' && 'robots.txt',
+    jsDep?.status === 'unverified' && 'initial HTML',
+    !headersCaptured && 'HTTP headers (X-Robots-Tag)',
+  ].filter(Boolean);
+  if (unverifiedGates.length > 0) {
+    cautions.push(`Crawl access not verified: ${unverifiedGates.join(', ')}`);
+  }
 
   if (byId.get('ENT_JSONLD_PRESENCE')?.status === 'fail') {
     cautions.push('Missing or invalid JSON-LD structured data');

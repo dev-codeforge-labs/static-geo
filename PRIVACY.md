@@ -35,10 +35,10 @@ When you run an audit on an active tab, StaticGEO inspects the page's live DOM l
 StaticGEO requests optional per-origin host permissions (`http://*/*`, `https://*/*`) only when you explicitly grant access. When authorized for a given origin, your browser sends read-only HTTP `GET` requests directly to that **same origin** solely to inspect:
 - `/robots.txt`
 - `/llms.txt` and `/llms-full.txt`
-- `/sitemap.xml` (or the sitemap URL declared in `robots.txt`)
+- `/sitemap.xml` (or the sitemap URL declared in `robots.txt`, only when it is on that same origin)
 - The audited page's raw initial HTML and HTTP response headers
 
-These requests are sent directly from your browser to the website you are auditing with `credentials: "omit"` (no cookies or authentication headers attached) and are never proxied through or logged by any developer-owned or third-party server.
+Without that permission none of these requests are made, and redirects are never followed. These requests are sent directly from your browser to the website you are auditing with `credentials: "omit"` (no cookies or authentication headers attached) and are never proxied through or logged by any developer-owned or third-party server.
 
 ### Local Preferences Storage
 StaticGEO uses the browser's `storage.local` API exclusively to save your local interface settings:
@@ -48,7 +48,7 @@ StaticGEO uses the browser's `storage.local` API exclusively to save your local 
 - Interface language (`English`, `Spanish`, `French`, `German`, `Italian`, `Portuguese`, or `Auto`)
 - Color theme (`Auto`, `Light`, `Dark`)
 
-These preferences remain stored locally on your device.
+In Firefox, a copy is also kept in the extension's own `localStorage` so the toolbar button can respond immediately. These preferences remain stored locally on your device.
 
 ### Manual Exports & Optional LLM Prompt Bridge
 - Exporting audit results to **JSON**, **Markdown**, or **CSV** generates files locally in your browser via `Blob` URLs and saves them directly to your device.
