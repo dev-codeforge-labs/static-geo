@@ -21,7 +21,7 @@
 6. **Agent Readiness (`agent`):** Programmatic form labels, semantic input types & ARIA live regions, accessible button/link names & ARIA stateful controls, profile-aware transactional & policy clarity, and machine-readable discovery (RSS/Atom/JSON Feeds, OpenAPI/Swagger, JSON/YAML specs, docs, `/llms.txt` — conditional so non-API sites are never penalized).
 7. **Export & Local Comparison:** Export full reports to **JSON**, **Markdown**, or **CSV**; copy a compact **LLM Audit Prompt** to paste manually into your preferred LLM; or load a previously exported StaticGEO JSON snapshot for local side-by-side comparison.
 
-See [docs/RULES.md](docs/RULES.md) for the complete rule catalog, weights, and scoring methodology.
+See [docs/RULES.md](docs/RULES.md) for the complete rule catalog, weights, and scoring methodology, and [PRIVACY.md](PRIVACY.md) for the Privacy Policy.
 
 ---
 
